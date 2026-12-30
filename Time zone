@@ -1,0 +1,113 @@
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from flask import Flask, request, render_template_string
+
+app = Flask(__name__)
+
+# Complete U.S. states + major global states/provinces (including all split-zone states)
+STATES = {
+    "alabama": [("Central Time", "America/Chicago")],
+    "alaska": [("Alaska Time", "America/Anchorage"), ("Hawaii-Aleutian Time (Aleutian Islands)", "America/Adak")],
+    "arizona": [("Mountain Standard Time (Most of AZ)", "America/Phoenix"), ("Mountain Daylight/Standard (Navajo Nation)", "America/Denver")],
+    "arkansas": [("Central Time", "America/Chicago")],
+    "california": [("Pacific Time", "America/Los_Angeles")],
+    "colorado": [("Mountain Time", "America/Denver")],
+    "connecticut": [("Eastern Time", "America/New_York")],
+    "delaware": [("Eastern Time", "America/New_York")],
+    "florida": [("Eastern Time (Mainland)", "America/New_York"), ("Central Time (Western Panhandle)", "America/Chicago")],
+    "georgia": [("Eastern Time", "America/New_York")],
+    "hawaii": [("Hawaii-Aleutian Time", "Pacific/Honolulu")],
+    "idaho": [("Mountain Time (Southern)", "America/Boise"), ("Pacific Time (Northern Panhandle)", "America/Los_Angeles")],
+    "illinois": [("Central Time", "America/Chicago")],
+    "indiana": [("Eastern Time (Most of IN)", "America/Indiana/Indianapolis"), ("Central Time (NW & SW Corners)", "America/Chicago")],
+    "iowa": [("Central Time", "America/Chicago")],
+    "kansas": [("Central Time (Most of KS)", "America/Chicago"), ("Mountain Time (Western Edge)", "America/Denver")],
+    "kentucky": [("Eastern Time (Eastern Half)", "America/Kentucky/Louisville"), ("Central Time (Western Half)", "America/Chicago")],
+    "louisiana": [("Central Time", "America/Chicago")],
+    "maine": [("Eastern Time", "America/New_York")],
+    "maryland": [("Eastern Time", "America/New_York")],
+    "massachusetts": [("Eastern Time", "America/New_York")],
+    "michigan": [("Eastern Time (Most of MI)", "America/Detroit"), ("Central Time (Upper Peninsula Border)", "America/Menominee")],
+    "minnesota": [("Central Time", "America/Chicago")],
+    "mississippi": [("Central Time", "America/Chicago")],
+    "missouri": [("Central Time", "America/Chicago")],
+    "montana": [("Mountain Time", "America/Denver")],
+    "nebraska": [("Central Time (Eastern 2/3)", "America/Chicago"), ("Mountain Time (Western Panhandle)", "America/Denver")],
+    "nevada": [("Pacific Time (Most of NV)", "America/Los_Angeles"), ("Mountain Time (West Wendover)", "America/Denver")],
+    "new hampshire": [("Eastern Time", "America/New_York")],
+    "new jersey": [("Eastern Time", "America/New_York")],
+    "new mexico": [("Mountain Time", "America/Denver")],
+    "new york": [("Eastern Time", "America/New_York")],
+    "north carolina": [("Eastern Time", "America/New_York")],
+    "north dakota": [("Central Time (Most of ND)", "America/Chicago"), ("Mountain Time (SW Corner)", "America/Denver")],
+    "ohio": [("Eastern Time", "America/New_York")],
+    "oklahoma": [("Central Time", "America/Chicago")],
+    "oregon": [("Pacific Time (Most of OR)", "America/Los_Angeles"), ("Mountain Time (Malheur County)", "America/Boise")],
+    "pennsylvania": [("Eastern Time", "America/New_York")],
+    "rhode island": [("Eastern Time", "America/New_York")],
+    "south carolina": [("Eastern Time", "America/New_York")],
+    "south dakota": [("Central Time (Eastern Half)", "America/Chicago"), ("Mountain Time (Western Half)", "America/Denver")],
+    "tennessee": [("Central Time (Middle & West)", "America/Chicago"), ("Eastern Time (East TN)", "America/New_York")],
+    "texas": [("Central Time (Most of TX)", "America/Chicago"), ("Mountain Time (El Paso / Hudspeth)", "America/Denver")],
+    "utah": [("Mountain Time", "America/Denver")],
+    "vermont": [("Eastern Time", "America/New_York")],
+    "virginia": [("Eastern Time", "America/New_York")],
+    "washington": [("Pacific Time", "America/Los_Angeles")],
+    "west virginia": [("Eastern Time", "America/New_York")],
+    "wisconsin": [("Central Time", "America/Chicago")],
+    "wyoming": [("Mountain Time", "America/Denver")],
+    # Bonus Canadian & Australian split-zone provinces/states
+    "ontario": [("Eastern Time", "America/Toronto"), ("Central Time (NW Ontario)", "America/Winnipeg")],
+    "british columbia": [("Pacific Time", "America/Vancouver"), ("Mountain Time (SE / NE)", "America/Dawson_Creek")],
+    "new south wales": [("Australian Eastern Time", "Australia/Sydney"), ("Australian Central Time (Broken Hill)", "Australia/Broken_Hill")],
+    "western australia": [("Australian Western Time", "Australia/Perth"), ("Central Western Time (Eucla)", "Australia/Eucla")],
+}
+
+HTML = """
+<!doctype html>
+<html>
+<head>
+  <title>State Time Checker</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 520px; margin: 60px auto; padding: 0 20px; }
+    input { padding: 10px; font-size: 16px; width: 70%; }
+    button { padding: 10px 16px; font-size: 16px; cursor: pointer; }
+    .card { background: #f4f6f8; padding: 14px 18px; border-radius: 8px; margin-top: 14px; }
+    .time { font-size: 22px; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h2>State Time Checker</h2>
+  <form method="get">
+    <input name="state" placeholder="Type a state (e.g. Florida, Texas)" value="{{ query }}" required>
+    <button type="submit">Check</button>
+  </form>
+
+  {% if results %}
+    <h3>Current Time in {{ query.title() }}:</h3>
+    {% for label, time_str in results %}
+      <div class="card">
+        <div>{{ label }}</div>
+        <div class="time">{{ time_str }}</div>
+      </div>
+    {% endfor %}
+  {% elif query %}
+    <p>State not found. Try a U.S. state like <b>Florida</b>, <b>Texas</b>, or <b>Washington</b>.</p>
+  {% endif %}
+</body>
+</html>
+"""
+
+@app.route("/")
+def index():
+    query = request.args.get("state", "").strip()
+    results = []
+    if query.lower() in STATES:
+        now = datetime.now(ZoneInfo("UTC"))
+        for label, tz in STATES[query.lower()]:
+            local = now.astimezone(ZoneInfo(tz))
+            results.append((label, local.strftime("%A, %b %d, %Y — %I:%M:%S %p %Z")))
+    return render_template_string(HTML, query=query, results=results)
+
+if __name__ == "__main__":
+    app.run(debug=True)
